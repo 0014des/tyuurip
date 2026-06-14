@@ -36,6 +36,17 @@ public partial class GameBoardUI : Control
 	private int _currentColSellBonus = 10;
 	private List<TulipCard> _selectedColSellCards = new List<TulipCard>();
 
+	// ルールブック閲覧モーダル用
+	private ColorRect _rulebookOverlay = null;
+	private TextureRect _rulebookImageRect;
+	private Label _rulebookPageLabel;
+	private Button _rulebookPrevBtn;
+	private Button _rulebookNextBtn;
+	private Button _rulebookCloseBtn;
+	private int _currentRulebookPage = 1; // 1〜12
+	private const int TOTAL_RULEBOOK_PAGES = 12;
+	private const string RULEBOOK_PATH = "res://Tulip-Bubble_2022_rulebook/Tulip-Bubble_2022_rulebook-";
+
 	// 動的に更新するコンテナ
 	private HBoxContainer _nextShipmentRow;
 	private HBoxContainer _newArrivalsRow;
@@ -119,6 +130,7 @@ public partial class GameBoardUI : Control
 		BuildBackground();
 		BuildTitleScreen();
 		BuildGameScreen();
+		BuildRulebookOverlay();
 
 		_autoTimer = new Timer { OneShot = true };
 		_autoTimer.Timeout += OnAutoTimerFire;
@@ -278,6 +290,11 @@ public partial class GameBoardUI : Control
 		descLabel.AddThemeFontSizeOverride("normal_font_size", 13);
 		descMargin.AddChild(descLabel);
 		vbox.AddChild(descPanel);
+
+		// ルールブックを読むボタン
+		var ruleBtn = MakeStyledButton("📖 公式ルールブックを読む", C_BLUE, 200, 38);
+		ruleBtn.Pressed += OpenRulebook;
+		vbox.AddChild(ruleBtn);
 	}
 
 	private void ShowTitleScreen()
@@ -372,6 +389,12 @@ public partial class GameBoardUI : Control
 		hbox.AddChild(_phaseLabel);
 
 		hbox.AddChild(MakeSpacer());
+
+		// ルールブックボタン
+		var ruleBtn = MakeStyledButton("📖 ルール", C_BLUE, 110, 34);
+		ruleBtn.AddThemeFontSizeOverride("font_size", 12);
+		ruleBtn.Pressed += OpenRulebook;
+		hbox.AddChild(ruleBtn);
 
 		// タイトルに戻るボタン
 		var titleBtn = MakeStyledButton("🏠 タイトル", C_FADED, 110, 34);
@@ -2245,5 +2268,117 @@ public partial class GameBoardUI : Control
 				CheckAutoPhase();
 			}
 		}
+	}
+
+	// =============================================
+	// ルールブック閲覧モーダル
+	// =============================================
+
+	private void BuildRulebookOverlay()
+	{
+		_rulebookOverlay = new ColorRect();
+		_rulebookOverlay.Color = new Color(0.04f, 0.05f, 0.08f, 0.90f); // 暗い半透明
+		_rulebookOverlay.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+		_rulebookOverlay.MouseFilter = Control.MouseFilterEnum.Stop;
+		_rulebookOverlay.Visible = false;
+		AddChild(_rulebookOverlay);
+
+		var center = new CenterContainer();
+		_rulebookOverlay.AddChild(center);
+		center.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+
+		var panel = MakePanel(C_PANEL, 16);
+		panel.CustomMinimumSize = new Vector2(1000, 660); // 画面に合わせた大きめのパネル
+		center.AddChild(panel);
+
+		var margin = MakeMargin(panel, 20, 16, 20, 16);
+		var vbox = new VBoxContainer();
+		vbox.AddThemeConstantOverride("separation", 10);
+		margin.AddChild(vbox);
+
+		// ヘッダー（タイトル + 閉じるボタン）
+		var header = new HBoxContainer();
+		vbox.AddChild(header);
+
+		header.AddChild(MakeLabel("📖 公式ルールブック", 16, C_GOLD));
+		header.AddChild(MakeSpacer());
+
+		_rulebookCloseBtn = MakeStyledButton("閉じる", C_RED, 100, 32);
+		_rulebookCloseBtn.Pressed += () => {
+			_rulebookOverlay.Visible = false;
+		};
+		header.AddChild(_rulebookCloseBtn);
+
+		vbox.AddChild(MakeSeparator());
+
+		// 中央：画像表示部
+		var imgPanel = MakePanel(new Color(0.05f, 0.07f, 0.10f), 8);
+		imgPanel.CustomMinimumSize = new Vector2(960, 520);
+		imgPanel.SizeFlagsVertical = SizeFlags.ExpandFill;
+		vbox.AddChild(imgPanel);
+
+		_rulebookImageRect = new TextureRect();
+		_rulebookImageRect.ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize;
+		_rulebookImageRect.StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered;
+		_rulebookImageRect.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+		imgPanel.AddChild(_rulebookImageRect);
+
+		vbox.AddChild(MakeSeparator());
+
+		// フッター（前ページ、ページ表示、次ページ）
+		var footer = new HBoxContainer();
+		footer.Alignment = BoxContainer.AlignmentMode.Center;
+		footer.AddThemeConstantOverride("separation", 30);
+		vbox.AddChild(footer);
+
+		_rulebookPrevBtn = MakeStyledButton("◀ 前のページ", C_BLUE, 140, 36);
+		_rulebookPrevBtn.Pressed += () => {
+			if (_currentRulebookPage > 1)
+			{
+				_currentRulebookPage--;
+				UpdateRulebookPage();
+			}
+		};
+		footer.AddChild(_rulebookPrevBtn);
+
+		_rulebookPageLabel = MakeLabel("1 / 12 ページ", 14, C_TEXT);
+		_rulebookPageLabel.HorizontalAlignment = HorizontalAlignment.Center;
+		footer.AddChild(_rulebookPageLabel);
+
+		_rulebookNextBtn = MakeStyledButton("次のページ ▶", C_BLUE, 140, 36);
+		_rulebookNextBtn.Pressed += () => {
+			if (_currentRulebookPage < TOTAL_RULEBOOK_PAGES)
+			{
+				_currentRulebookPage++;
+				UpdateRulebookPage();
+			}
+		};
+		footer.AddChild(_rulebookNextBtn);
+	}
+
+	private void OpenRulebook()
+	{
+		_currentRulebookPage = 1;
+		UpdateRulebookPage();
+		_rulebookOverlay.Visible = true;
+	}
+
+	private void UpdateRulebookPage()
+	{
+		string pageStr = _currentRulebookPage.ToString("D2");
+		string path = $"{RULEBOOK_PATH}{pageStr}.png";
+
+		if (Godot.FileAccess.FileExists(path))
+		{
+			_rulebookImageRect.Texture = GD.Load<Texture2D>(path);
+		}
+		else
+		{
+			_rulebookImageRect.Texture = null;
+		}
+
+		_rulebookPageLabel.Text = $"{_currentRulebookPage} / {TOTAL_RULEBOOK_PAGES} ページ";
+		_rulebookPrevBtn.Disabled = _currentRulebookPage == 1;
+		_rulebookNextBtn.Disabled = _currentRulebookPage == TOTAL_RULEBOOK_PAGES;
 	}
 }
